@@ -1,0 +1,82 @@
+TBARC PRIVATE RECEIPT VERIFICATION - IMPLEMENTATION PACKAGE
+
+WHAT THIS PACKAGE DOES
+- Keeps ordinary public document-number search in the existing portal.
+- Keeps direct public document links and QR codes using ?id=DOCUMENT_NUMBER.
+- Adds a token-based receipt viewer at /receipt/?token=...
+- Stores private receipt PDFs in Firebase Storage under private-receipts/.
+- Stores only SHA-256 token hashes and receipt metadata in Firestore collection receiptAccess.
+- Public visitors cannot read receiptAccess or private-receipts directly.
+- The Cloud Functions validate the token and stream the PDF.
+- The receipt link can be shared/forwarded. Anyone with the link can view it.
+- A receipt link can be revoked from the Google Sheet custom menu.
+
+IMPORTANT REQUIREMENTS
+1. Firebase project: tbarc-verification (as in the existing firebase-config.js).
+2. Cloud Functions deployment requires Firebase CLI and a Firebase Blaze (pay-as-you-go) billing plan. Actual usage may be low, but billing must be enabled. Check current Firebase/Google Cloud pricing before enabling.
+3. Enable Firebase Storage and Firestore in the same project.
+4. Deploy Cloud Functions from this folder using Firebase CLI.
+5. The receipt API endpoints are configured for asia-south1. If you deploy in another region, update both the functions REGION and receipt/index.html API base URL.
+
+DEPLOYMENT OUTLINE
+A. Install Node.js 20 and Firebase CLI.
+B. Open a terminal in this folder and run:
+   firebase login
+   firebase use tbarc-verification
+C. In Firebase Console > Storage, create/enable the default bucket and copy its exact bucket name (for example, the name shown in the Storage page; do not guess it).
+D. Set the storage bucket parameter when prompted during first deployment. The parameter name is TBARC_STORAGE_BUCKET. Enter the exact bucket name from Firebase Console.
+E. Set the shared secret (use a long random value, at least 32 characters):
+   firebase functions:secrets:set TBARC_RECEIPT_API_SECRET
+F. Deploy:
+   firebase deploy --only functions,firestore:rules,storage
+G. Confirm these function URLs exist:
+   createReceiptToken
+   uploadReceiptPdf
+   verifyReceipt
+   viewReceipt
+   revokeReceiptToken
+H. The receipt viewer uses:
+   https://asia-south1-tbarc-verification.cloudfunctions.net
+   If Firebase prints a different URL/region, update RECEIPT_API_BASE in receipt/index.html.
+
+APPS SCRIPT SETUP
+1. Open the existing receipt Google Sheet > Extensions > Apps Script.
+2. Back up the current script.
+3. Replace the old script with the supplied TBARC-Receipt-Management-UPDATED.gs content.
+4. Add these three columns to the Receipts sheet header row (exact spelling):
+   Access_Token
+   Verification_URL
+   Access_Status
+   They can be added after Email_Status. Keep all existing headers unchanged.
+5. Apps Script > Project Settings > Script Properties > Add script property:
+   Property: TBARC_RECEIPT_API_SECRET
+   Value: exactly the same secret entered for Firebase Functions.
+6. In Apps Script Project Settings, ensure the script timezone is correct. If the script uses a manifest with explicit oauthScopes, include:
+   https://www.googleapis.com/auth/script.external_request
+   https://www.googleapis.com/auth/spreadsheets
+   https://www.googleapis.com/auth/drive
+   https://www.googleapis.com/auth/presentations
+   https://www.googleapis.com/auth/script.container.ui
+7. Save, reload the spreadsheet, and approve permissions when prompted.
+8. Generate one test receipt. Confirm Access_Status becomes ACTIVE and the Verification_URL opens the PDF viewer.
+9. Confirm the email contains the same link and PDF attachment.
+
+PUBLIC PORTAL DEPLOYMENT
+- Upload the updated website files to the root of the GitHub Pages repository.
+- Preserve images/, admin/, firebase-config.js and existing files.
+- Ordinary documents continue to be searchable by exact document number.
+- Direct links for public documents continue to use ?id=DOCUMENT_NUMBER.
+- Private receipt links use /receipt/?token=RANDOM_TOKEN and are not found by receipt-number search.
+
+SECURITY NOTES
+- Never put the shared API secret in website JavaScript, GitHub, or the public repository. It belongs only in Firebase Secret Manager and Apps Script Script Properties.
+- receiptAccess is denied to all client SDK reads/writes. Cloud Functions use the Admin SDK.
+- Storage rules deny direct client reads/writes to private-receipts/.
+- Anyone who possesses a receipt token link can view the PDF, including forwarded recipients. This is the intended bearer-link model.
+- Revocation blocks future access through the link. It cannot recall PDF copies already downloaded or forwarded separately.
+- Do not publish receipt amount, transaction ID, or bank/payment details in the public documents/certificates collections.
+- Test with a dummy receipt before processing real receipts.
+
+ROLLBACK
+- Restore the previous website ZIP and previous Apps Script backup if testing fails.
+- Do not delete old Drive PDFs; they remain your backup copies.
